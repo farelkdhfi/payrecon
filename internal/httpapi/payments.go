@@ -32,6 +32,7 @@ type paymentResponse struct {
 	ID            uuid.UUID  `json:"id"`
 	Reference     string     `json:"reference"`
 	Status        string     `json:"status"`
+	StatusReason  *string    `json:"status_reason"`
 	AmountIDR     int64      `json:"amount_idr"`
 	PaymentURL    *string    `json:"payment_url"`
 	ExpiresAt     time.Time  `json:"expires_at"`
@@ -45,6 +46,7 @@ func newPaymentResponse(p store.Payment) paymentResponse {
 		ID:            p.ID,
 		Reference:     p.ClientReference,
 		Status:        p.Status,
+		StatusReason:  p.StatusReason,
 		AmountIDR:     p.AmountIdr,
 		PaymentURL:    p.PaymentUrl,
 		ExpiresAt:     p.ExpiresAt.UTC(),

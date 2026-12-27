@@ -13,7 +13,7 @@ import (
 )
 
 const getClientPayment = `-- name: GetClientPayment :one
-SELECT id, client_id, idempotency_key, request_hash, client_reference, amount_idr, description, customer_name, customer_email, customer_mobile, status, mayar_invoice_id, mayar_transaction_id, payment_url, expires_at, paid_at, paid_amount_idr, next_check_at, check_attempts, last_error, created_at, updated_at FROM payments WHERE id = $1 AND client_id = $2
+SELECT id, client_id, idempotency_key, request_hash, client_reference, amount_idr, description, customer_name, customer_email, customer_mobile, status, mayar_invoice_id, mayar_transaction_id, payment_url, expires_at, paid_at, paid_amount_idr, next_check_at, check_attempts, status_reason, created_at, updated_at FROM payments WHERE id = $1 AND client_id = $2
 `
 
 type GetClientPaymentParams struct {
@@ -44,7 +44,41 @@ func (q *Queries) GetClientPayment(ctx context.Context, arg GetClientPaymentPara
 		&i.PaidAmountIdr,
 		&i.NextCheckAt,
 		&i.CheckAttempts,
-		&i.LastError,
+		&i.StatusReason,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getPayment = `-- name: GetPayment :one
+SELECT id, client_id, idempotency_key, request_hash, client_reference, amount_idr, description, customer_name, customer_email, customer_mobile, status, mayar_invoice_id, mayar_transaction_id, payment_url, expires_at, paid_at, paid_amount_idr, next_check_at, check_attempts, status_reason, created_at, updated_at FROM payments WHERE id = $1
+`
+
+func (q *Queries) GetPayment(ctx context.Context, id uuid.UUID) (Payment, error) {
+	row := q.db.QueryRow(ctx, getPayment, id)
+	var i Payment
+	err := row.Scan(
+		&i.ID,
+		&i.ClientID,
+		&i.IdempotencyKey,
+		&i.RequestHash,
+		&i.ClientReference,
+		&i.AmountIdr,
+		&i.Description,
+		&i.CustomerName,
+		&i.CustomerEmail,
+		&i.CustomerMobile,
+		&i.Status,
+		&i.MayarInvoiceID,
+		&i.MayarTransactionID,
+		&i.PaymentUrl,
+		&i.ExpiresAt,
+		&i.PaidAt,
+		&i.PaidAmountIdr,
+		&i.NextCheckAt,
+		&i.CheckAttempts,
+		&i.StatusReason,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -52,7 +86,7 @@ func (q *Queries) GetClientPayment(ctx context.Context, arg GetClientPaymentPara
 }
 
 const getPaymentByIdempotencyKey = `-- name: GetPaymentByIdempotencyKey :one
-SELECT id, client_id, idempotency_key, request_hash, client_reference, amount_idr, description, customer_name, customer_email, customer_mobile, status, mayar_invoice_id, mayar_transaction_id, payment_url, expires_at, paid_at, paid_amount_idr, next_check_at, check_attempts, last_error, created_at, updated_at FROM payments WHERE client_id = $1 AND idempotency_key = $2
+SELECT id, client_id, idempotency_key, request_hash, client_reference, amount_idr, description, customer_name, customer_email, customer_mobile, status, mayar_invoice_id, mayar_transaction_id, payment_url, expires_at, paid_at, paid_amount_idr, next_check_at, check_attempts, status_reason, created_at, updated_at FROM payments WHERE client_id = $1 AND idempotency_key = $2
 `
 
 type GetPaymentByIdempotencyKeyParams struct {
@@ -83,7 +117,7 @@ func (q *Queries) GetPaymentByIdempotencyKey(ctx context.Context, arg GetPayment
 		&i.PaidAmountIdr,
 		&i.NextCheckAt,
 		&i.CheckAttempts,
-		&i.LastError,
+		&i.StatusReason,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -99,7 +133,7 @@ INSERT INTO payments (
     $7, $8, $9, $10, $11
 )
 ON CONFLICT (client_id, idempotency_key) DO NOTHING
-RETURNING id, client_id, idempotency_key, request_hash, client_reference, amount_idr, description, customer_name, customer_email, customer_mobile, status, mayar_invoice_id, mayar_transaction_id, payment_url, expires_at, paid_at, paid_amount_idr, next_check_at, check_attempts, last_error, created_at, updated_at
+RETURNING id, client_id, idempotency_key, request_hash, client_reference, amount_idr, description, customer_name, customer_email, customer_mobile, status, mayar_invoice_id, mayar_transaction_id, payment_url, expires_at, paid_at, paid_amount_idr, next_check_at, check_attempts, status_reason, created_at, updated_at
 `
 
 type InsertPaymentParams struct {
@@ -152,7 +186,7 @@ func (q *Queries) InsertPayment(ctx context.Context, arg InsertPaymentParams) (P
 		&i.PaidAmountIdr,
 		&i.NextCheckAt,
 		&i.CheckAttempts,
-		&i.LastError,
+		&i.StatusReason,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -181,4 +215,75 @@ func (q *Queries) InsertStatusHistory(ctx context.Context, arg InsertStatusHisto
 		arg.WebhookEventID,
 	)
 	return err
+}
+
+const transitionPayment = `-- name: TransitionPayment :one
+UPDATE payments
+SET status               = $1,
+    status_reason        = $2,
+    mayar_invoice_id     = COALESCE($3, mayar_invoice_id),
+    mayar_transaction_id = COALESCE($4, mayar_transaction_id),
+    payment_url          = COALESCE($5, payment_url),
+    paid_at              = $6,
+    paid_amount_idr      = $7,
+    next_check_at        = $8,
+    check_attempts       = 0,
+    updated_at           = now()
+WHERE id = $9 AND status = $10
+RETURNING id, client_id, idempotency_key, request_hash, client_reference, amount_idr, description, customer_name, customer_email, customer_mobile, status, mayar_invoice_id, mayar_transaction_id, payment_url, expires_at, paid_at, paid_amount_idr, next_check_at, check_attempts, status_reason, created_at, updated_at
+`
+
+type TransitionPaymentParams struct {
+	ToStatus           string
+	Reason             *string
+	MayarInvoiceID     *string
+	MayarTransactionID *string
+	PaymentUrl         *string
+	PaidAt             *time.Time
+	PaidAmountIdr      *int64
+	NextCheckAt        *time.Time
+	ID                 uuid.UUID
+	FromStatus         string
+}
+
+// Returns no row when another process changed the status first.
+func (q *Queries) TransitionPayment(ctx context.Context, arg TransitionPaymentParams) (Payment, error) {
+	row := q.db.QueryRow(ctx, transitionPayment,
+		arg.ToStatus,
+		arg.Reason,
+		arg.MayarInvoiceID,
+		arg.MayarTransactionID,
+		arg.PaymentUrl,
+		arg.PaidAt,
+		arg.PaidAmountIdr,
+		arg.NextCheckAt,
+		arg.ID,
+		arg.FromStatus,
+	)
+	var i Payment
+	err := row.Scan(
+		&i.ID,
+		&i.ClientID,
+		&i.IdempotencyKey,
+		&i.RequestHash,
+		&i.ClientReference,
+		&i.AmountIdr,
+		&i.Description,
+		&i.CustomerName,
+		&i.CustomerEmail,
+		&i.CustomerMobile,
+		&i.Status,
+		&i.MayarInvoiceID,
+		&i.MayarTransactionID,
+		&i.PaymentUrl,
+		&i.ExpiresAt,
+		&i.PaidAt,
+		&i.PaidAmountIdr,
+		&i.NextCheckAt,
+		&i.CheckAttempts,
+		&i.StatusReason,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
