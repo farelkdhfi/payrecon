@@ -20,10 +20,13 @@ type Config struct {
 	ShutdownTimeout time.Duration
 	MayarBaseURL    string
 	MayarAPIKey     logging.Secret
+	WebhookToken    logging.Secret
 }
 
 // Mayar's production host. The sandbox is api.mayar.io.
 const productionMayarHost = "api.mayar.id"
+
+const minSecretLength = 32
 
 // Load reads settings through getenv, which is os.Getenv outside of tests.
 // It reports every invalid setting at once.
@@ -34,6 +37,7 @@ func Load(getenv func(string) string) (Config, error) {
 		ShutdownTimeout: 15 * time.Second,
 		MayarBaseURL:    "https://api.mayar.io",
 		MayarAPIKey:     logging.Secret(getenv("MAYAR_API_KEY")),
+		WebhookToken:    logging.Secret(getenv("MAYAR_WEBHOOK_TOKEN")),
 	}
 	var errs []error
 
@@ -79,10 +83,14 @@ func Load(getenv func(string) string) (Config, error) {
 
 // ValidateServe checks the settings that only the serve command needs.
 func (c Config) ValidateServe() error {
+	var errs []error
 	if c.MayarAPIKey == "" {
-		return errors.New("MAYAR_API_KEY is required")
+		errs = append(errs, errors.New("MAYAR_API_KEY is required"))
 	}
-	return nil
+	if len(c.WebhookToken) < minSecretLength {
+		errs = append(errs, fmt.Errorf("MAYAR_WEBHOOK_TOKEN needs at least %d characters", minSecretLength))
+	}
+	return errors.Join(errs...)
 }
 
 // checkMayarURL blocks real payments unless they are allowed explicitly.

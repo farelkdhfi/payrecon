@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/farelkdhfi/payrecon/internal/logging"
 )
 
 func env(values map[string]string) func(string) string {
@@ -66,11 +68,18 @@ func TestProductionMayarNeedsPermission(t *testing.T) {
 	}
 }
 
-func TestServeNeedsMayarAPIKey(t *testing.T) {
-	if (Config{}).ValidateServe() == nil {
-		t.Error("serve was allowed without MAYAR_API_KEY")
+func TestValidateServe(t *testing.T) {
+	err := Config{WebhookToken: "short"}.ValidateServe()
+	if err == nil {
+		t.Fatal("expected an error")
 	}
-	if err := (Config{MayarAPIKey: "key"}).ValidateServe(); err != nil {
+	for _, name := range []string{"MAYAR_API_KEY", "MAYAR_WEBHOOK_TOKEN"} {
+		if !strings.Contains(err.Error(), name) {
+			t.Errorf("error does not mention %s: %v", name, err)
+		}
+	}
+	ok := Config{MayarAPIKey: "key", WebhookToken: logging.Secret(strings.Repeat("x", 32))}
+	if err := ok.ValidateServe(); err != nil {
 		t.Error(err)
 	}
 }

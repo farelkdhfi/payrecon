@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/sync/errgroup"
 
 	"github.com/farelkdhfi/payrecon/internal/config"
 	"github.com/farelkdhfi/payrecon/internal/database"
@@ -21,10 +22,11 @@ import (
 	"github.com/farelkdhfi/payrecon/internal/logging"
 	"github.com/farelkdhfi/payrecon/internal/mayar"
 	"github.com/farelkdhfi/payrecon/internal/service"
+	"github.com/farelkdhfi/payrecon/internal/worker"
 )
 
 const usage = `usage:
-  payrecon serve                               run the HTTP API
+  payrecon serve                               run the HTTP API and the worker
   payrecon migrate                             apply pending database migrations
   payrecon create-client <name> <callback-url> register a client and print its API key`
 
@@ -100,5 +102,18 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, pool *pgxpo
 		return fmt.Errorf("listen on %s: %w", cfg.HTTPAddr, err)
 	}
 	log.Info("HTTP server is listening", "addr", ln.Addr().String())
-	return httpapi.Serve(ctx, log, ln, httpapi.NewRouter(log, pool, svc), cfg.ShutdownTimeout)
+
+	// If the server fails, the group's context stops the worker too.
+	g, ctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		return httpapi.Serve(ctx, log, ln, httpapi.NewRouter(log, pool, svc, cfg.WebhookToken), cfg.ShutdownTimeout)
+	})
+	g.Go(func() error {
+		worker.Run(ctx, log, cfg.ShutdownTimeout,
+			worker.Job{Name: "webhooks", Interval: 2 * time.Second, Run: svc.ProcessNextWebhook},
+			worker.Job{Name: "payments", Interval: 5 * time.Second, Run: svc.CheckNextPayment},
+		)
+		return nil
+	})
+	return g.Wait()
 }
