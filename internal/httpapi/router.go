@@ -23,7 +23,7 @@ type Pinger interface {
 }
 
 // NewRouter registers every route.
-func NewRouter(log *slog.Logger, db Pinger, svc *service.Service) http.Handler {
+func NewRouter(log *slog.Logger, db Pinger, svc *service.Service, webhookToken logging.Secret) http.Handler {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
 	// Gin's own logger and recovery are not used, because they can print raw
@@ -39,6 +39,8 @@ func NewRouter(log *slog.Logger, db Pinger, svc *service.Service) http.Handler {
 	v1 := r.Group("/v1", payments.authenticate)
 	v1.POST("/payments", payments.create)
 	v1.GET("/payments/:id", payments.get)
+
+	r.POST("/webhooks/mayar", mayarWebhook(log, svc, webhookToken))
 	return r
 }
 

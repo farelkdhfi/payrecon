@@ -43,7 +43,7 @@ func newTestAPI(t *testing.T) *testAPI {
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
 	svc := service.New(pool, mayar.NewClient(srv.URL, "mayar-key", 300*time.Millisecond), log)
-	api := &testAPI{Handler: NewRouter(log, pool, svc), pool: pool, svc: svc, fake: fake}
+	api := &testAPI{Handler: NewRouter(log, pool, svc, webhookToken), pool: pool, svc: svc, fake: fake}
 	api.key = api.newClient(t, "duonear")
 	return api
 }

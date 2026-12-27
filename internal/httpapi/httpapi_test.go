@@ -32,7 +32,7 @@ func get(t *testing.T, h http.Handler, target string) *httptest.ResponseRecorder
 
 func TestHealthEndpointsWithBrokenDatabase(t *testing.T) {
 	broken := pingFunc(func(context.Context) error { return errors.New("db down") })
-	h := NewRouter(slog.New(slog.DiscardHandler), broken, nil)
+	h := NewRouter(slog.New(slog.DiscardHandler), broken, nil, "")
 
 	if got := get(t, h, "/healthz").Code; got != http.StatusOK {
 		t.Errorf("/healthz = %d, want 200", got)
@@ -48,7 +48,7 @@ func TestHealthEndpointsWithBrokenDatabase(t *testing.T) {
 
 func TestReadyzWithPostgres(t *testing.T) {
 	pool := testdb.New(t)
-	h := NewRouter(slog.New(slog.DiscardHandler), pool, nil)
+	h := NewRouter(slog.New(slog.DiscardHandler), pool, nil, "")
 
 	if got := get(t, h, "/readyz").Code; got != http.StatusOK {
 		t.Errorf("/readyz = %d, want 200", got)
@@ -61,7 +61,7 @@ func TestReadyzWithPostgres(t *testing.T) {
 
 func TestRequestLogHidesQueryValues(t *testing.T) {
 	var buf bytes.Buffer
-	h := NewRouter(logging.New(&buf, slog.LevelInfo), pingFunc(func(context.Context) error { return nil }), nil)
+	h := NewRouter(logging.New(&buf, slog.LevelInfo), pingFunc(func(context.Context) error { return nil }), nil, "")
 
 	get(t, h, "/healthz?token=leak")
 
