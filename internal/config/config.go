@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/farelkdhfi/payrecon/internal/logging"
@@ -16,7 +18,12 @@ type Config struct {
 	DatabaseURL     logging.Secret
 	LogLevel        slog.Level
 	ShutdownTimeout time.Duration
+	MayarBaseURL    string
+	MayarAPIKey     logging.Secret
 }
+
+// Mayar's production host. The sandbox is api.mayar.io.
+const productionMayarHost = "api.mayar.id"
 
 // Load reads settings through getenv, which is os.Getenv outside of tests.
 // It reports every invalid setting at once.
@@ -25,6 +32,8 @@ func Load(getenv func(string) string) (Config, error) {
 		HTTPAddr:        ":8080",
 		LogLevel:        slog.LevelInfo,
 		ShutdownTimeout: 15 * time.Second,
+		MayarBaseURL:    "https://api.mayar.io",
+		MayarAPIKey:     logging.Secret(getenv("MAYAR_API_KEY")),
 	}
 	var errs []error
 
@@ -55,8 +64,36 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 	}
 
+	if v := getenv("MAYAR_BASE_URL"); v != "" {
+		cfg.MayarBaseURL = v
+	}
+	if err := checkMayarURL(cfg.MayarBaseURL, getenv("MAYAR_ALLOW_PRODUCTION") == "true"); err != nil {
+		errs = append(errs, fmt.Errorf("MAYAR_BASE_URL: %w", err))
+	}
+
 	if err := errors.Join(errs...); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil
+}
+
+// ValidateServe checks the settings that only the serve command needs.
+func (c Config) ValidateServe() error {
+	if c.MayarAPIKey == "" {
+		return errors.New("MAYAR_API_KEY is required")
+	}
+	return nil
+}
+
+// checkMayarURL blocks real payments unless they are allowed explicitly.
+func checkMayarURL(raw string, allowProduction bool) error {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return errors.New("must be an http or https URL")
+	}
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if host == productionMayarHost && !allowProduction {
+		return errors.New("points to production, which needs MAYAR_ALLOW_PRODUCTION=true")
+	}
+	return nil
 }
