@@ -40,15 +40,16 @@ const (
 
 // Service runs the use cases.
 type Service struct {
-	pool    *pgxpool.Pool
-	queries *store.Queries
-	mayar   *mayar.Client
-	log     *slog.Logger
+	pool       *pgxpool.Pool
+	queries    *store.Queries
+	mayar      *mayar.Client
+	background *throttle
+	log        *slog.Logger
 }
 
 // New returns a Service.
 func New(pool *pgxpool.Pool, mayarClient *mayar.Client, log *slog.Logger) *Service {
-	return &Service{pool: pool, queries: store.New(pool), mayar: mayarClient, log: log}
+	return &Service{pool: pool, queries: store.New(pool), mayar: mayarClient, background: newThrottle(), log: log}
 }
 
 // CreatePayment validates a request, stores it once per idempotency key, and
