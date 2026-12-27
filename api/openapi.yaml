@@ -61,6 +61,41 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "500": { $ref: "#/components/responses/Error" }
+  /webhooks/mayar:
+    post:
+      operationId: receiveMayarWebhook
+      summary: Receive a webhook from Mayar
+      description: >-
+        Stores the payload and answers at once. The worker then verifies the
+        payment with Mayar's API.
+      security: []
+      parameters:
+        - name: token
+          in: query
+          required: true
+          description: >-
+            Shared secret. Mayar documents no signature or custom header, so the
+            token has to be part of the URL.
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {}
+      responses:
+        "200":
+          description: The webhook is stored.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, enum: [accepted] }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
   /healthz:
     get:
       operationId: getHealth
