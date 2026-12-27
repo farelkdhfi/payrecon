@@ -12,6 +12,9 @@ linters:
     rules:
       - path: _test\.go$
         linters: [gosec]
+      # A local development tool. Its target URL comes from its own settings.
+      - path: ^cmd/fakemayar/
+        linters: [gosec]
     presets:
       - std-error-handling
 formatters:

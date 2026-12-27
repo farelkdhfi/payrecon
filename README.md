@@ -2,7 +2,7 @@
 
 Payment service in Go and PostgreSQL that creates Mayar.id invoices, processes webhooks, and reconciles payments that get stuck.
 
-**Work in progress.** Clients can create payments and get a Mayar invoice link. Webhooks and the worker that checks payments come in later stages.
+**Work in progress.** Payments are created, verified, and reconciled. Clients have to poll for status changes until the outbox arrives in the next stage.
 
 ## Run it
 
@@ -19,6 +19,7 @@ With Go and only PostgreSQL in Docker:
 docker compose up --detach db
 export DATABASE_URL='postgres://payrecon:payrecon@localhost:5432/payrecon?sslmode=disable'
 export MAYAR_API_KEY='your sandbox key'
+export MAYAR_WEBHOOK_TOKEN="$(openssl rand -hex 32)"
 go run ./cmd/payrecon migrate
 go run ./cmd/payrecon serve
 ```
@@ -49,6 +50,17 @@ curl http://localhost:8080/v1/payments \
 
 The full contract is in [`api/openapi.yaml`](api/openapi.yaml).
 
+## Trace a webhook
+
+Every webhook is stored with its exact payload, even when no payment matches it:
+
+```sql
+SELECT id, status, last_error, payment_id, delivery_count, received_at
+FROM webhook_events
+WHERE status IN ('unmatched', 'failed')
+ORDER BY received_at DESC;
+```
+
 ## Test it
 
 Integration tests use a real PostgreSQL server and create a separate database for each test. Without `TEST_DATABASE_URL` they are skipped locally, but fail in CI.
@@ -58,6 +70,6 @@ export TEST_DATABASE_URL='postgres://payrecon:payrecon@localhost:5432/postgres?s
 go test -race ./...
 ```
 
-`./scripts/smoke-test.sh` creates a payment on the running Compose stack.
+`./scripts/smoke-test.sh` creates and pays a payment on the running Compose stack.
 
 After changing `migrations/` or `queries/`, run `sqlc generate` (version 1.32.0).

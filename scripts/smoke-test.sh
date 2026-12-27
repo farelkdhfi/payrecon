@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Creates a payment on the running Compose stack and checks its status.
+# Creates and pays a payment on the running Compose stack.
 set -euo pipefail
 
 base=http://localhost:8080
@@ -18,3 +18,19 @@ payment=$(curl --fail --silent --show-error "$base/v1/payments" \
   }')
 echo "$payment" | jq --exit-status '.status == "pending" and .payment_url != null' > /dev/null
 echo "payment created: $(echo "$payment" | jq --raw-output .id)"
+
+# Pay the invoice at the fake Mayar server, which then sends the webhook.
+id=$(echo "$payment" | jq --raw-output .id)
+invoice=$(echo "$payment" | jq --raw-output '.payment_url | split("/") | last')
+curl --fail --silent --show-error --request POST "http://localhost:9090/fake/invoices/$invoice/pay"
+
+for _ in $(seq 20); do
+  status=$(curl --fail --silent --show-error "$base/v1/payments/$id" -H "Authorization: Bearer $key" | jq --raw-output .status)
+  if [ "$status" = paid ]; then
+    echo "payment settled"
+    exit 0
+  fi
+  sleep 1
+done
+echo "payment is still $status" >&2
+exit 1
