@@ -73,12 +73,13 @@ func TestValidateServe(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected an error")
 	}
-	for _, name := range []string{"MAYAR_API_KEY", "MAYAR_WEBHOOK_TOKEN"} {
+	for _, name := range []string{"MAYAR_API_KEY", "MAYAR_WEBHOOK_TOKEN", "CALLBACK_SIGNING_KEY"} {
 		if !strings.Contains(err.Error(), name) {
 			t.Errorf("error does not mention %s: %v", name, err)
 		}
 	}
-	ok := Config{MayarAPIKey: "key", WebhookToken: logging.Secret(strings.Repeat("x", 32))}
+	secret := logging.Secret(strings.Repeat("x", 32))
+	ok := Config{MayarAPIKey: "key", WebhookToken: secret, SigningKey: secret}
 	if err := ok.ValidateServe(); err != nil {
 		t.Error(err)
 	}

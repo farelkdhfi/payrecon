@@ -21,6 +21,7 @@ type Config struct {
 	MayarBaseURL    string
 	MayarAPIKey     logging.Secret
 	WebhookToken    logging.Secret
+	SigningKey      logging.Secret
 }
 
 // Mayar's production host. The sandbox is api.mayar.io.
@@ -38,6 +39,7 @@ func Load(getenv func(string) string) (Config, error) {
 		MayarBaseURL:    "https://api.mayar.io",
 		MayarAPIKey:     logging.Secret(getenv("MAYAR_API_KEY")),
 		WebhookToken:    logging.Secret(getenv("MAYAR_WEBHOOK_TOKEN")),
+		SigningKey:      logging.Secret(getenv("CALLBACK_SIGNING_KEY")),
 	}
 	var errs []error
 
@@ -90,7 +92,15 @@ func (c Config) ValidateServe() error {
 	if len(c.WebhookToken) < minSecretLength {
 		errs = append(errs, fmt.Errorf("MAYAR_WEBHOOK_TOKEN needs at least %d characters", minSecretLength))
 	}
-	return errors.Join(errs...)
+	return errors.Join(append(errs, c.ValidateSigningKey())...)
+}
+
+// ValidateSigningKey checks the key that client signing secrets come from.
+func (c Config) ValidateSigningKey() error {
+	if len(c.SigningKey) < minSecretLength {
+		return fmt.Errorf("CALLBACK_SIGNING_KEY needs at least %d characters", minSecretLength)
+	}
+	return nil
 }
 
 // checkMayarURL blocks real payments unless they are allowed explicitly.
