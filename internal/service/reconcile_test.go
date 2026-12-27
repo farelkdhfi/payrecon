@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/farelkdhfi/payrecon/internal/fakemayar"
+	"github.com/farelkdhfi/payrecon/internal/logging"
 	"github.com/farelkdhfi/payrecon/internal/mayar"
 	"github.com/farelkdhfi/payrecon/internal/payment"
 	"github.com/farelkdhfi/payrecon/internal/service"
@@ -26,6 +27,7 @@ type env struct {
 	pool   *pgxpool.Pool
 	fake   *fakemayar.Server
 	client store.APIClient
+	secret logging.Secret
 }
 
 func newEnv(t *testing.T) *env {
@@ -34,12 +36,12 @@ func newEnv(t *testing.T) *env {
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
 	pool := testdb.NewMigrated(t)
-	svc := service.New(pool, mayar.NewClient(srv.URL, "key", 300*time.Millisecond), slog.New(slog.DiscardHandler))
-	client, _, err := svc.CreateClient(t.Context(), "duonear", "https://client.example/hook")
+	svc := service.New(pool, mayar.NewClient(srv.URL, "key", 300*time.Millisecond), "signing-key", slog.New(slog.DiscardHandler))
+	client, credentials, err := svc.CreateClient(t.Context(), "duonear", "https://client.example/hook")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &env{T: t, svc: svc, pool: pool, fake: fake, client: client}
+	return &env{T: t, svc: svc, pool: pool, fake: fake, client: client, secret: credentials.SigningSecret}
 }
 
 func (e *env) create(reference string) store.Payment {

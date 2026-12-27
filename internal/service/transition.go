@@ -39,8 +39,8 @@ type change struct {
 	webhookID   *uuid.UUID     // Set when a webhook led to the change.
 }
 
-// transition moves p to a new status and records it in the history, in one
-// transaction. If another process moved the payment first, nothing is written
+// transition moves p to a new status, records it in the history, and queues an
+// event for the client, all in one transaction. If another process moved the payment first, nothing is written
 // and the payment is returned as that process left it.
 func (s *Service) transition(ctx context.Context, p store.Payment, c change) (store.Payment, error) {
 	from := payment.Status(p.Status)
@@ -73,13 +73,17 @@ func (s *Service) transition(ctx context.Context, p store.Payment, c change) (st
 		if err != nil {
 			return err
 		}
-		return q.InsertStatusHistory(ctx, store.InsertStatusHistoryParams{
+		err = q.InsertStatusHistory(ctx, store.InsertStatusHistoryParams{
 			PaymentID:      p.ID,
 			FromStatus:     &p.Status,
 			ToStatus:       string(c.to),
 			Reason:         c.reason,
 			WebhookEventID: c.webhookID,
 		})
+		if err != nil {
+			return err
+		}
+		return queueEvent(ctx, q, from, updated)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s.queries.GetPayment(ctx, p.ID)

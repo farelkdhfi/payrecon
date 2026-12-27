@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/google/uuid"
@@ -15,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/farelkdhfi/payrecon/internal/logging"
 	"github.com/farelkdhfi/payrecon/internal/mayar"
 	"github.com/farelkdhfi/payrecon/internal/payment"
 	"github.com/farelkdhfi/payrecon/internal/store"
@@ -44,12 +46,27 @@ type Service struct {
 	queries    *store.Queries
 	mayar      *mayar.Client
 	background *throttle
+	callbacks  *http.Client
+	signingKey logging.Secret
 	log        *slog.Logger
 }
 
-// New returns a Service.
-func New(pool *pgxpool.Pool, mayarClient *mayar.Client, log *slog.Logger) *Service {
-	return &Service{pool: pool, queries: store.New(pool), mayar: mayarClient, background: newThrottle(), log: log}
+// New returns a Service. signingKey is the base of every client's signing
+// secret, so changing it changes all of them.
+func New(pool *pgxpool.Pool, mayarClient *mayar.Client, signingKey logging.Secret, log *slog.Logger) *Service {
+	return &Service{
+		pool:       pool,
+		queries:    store.New(pool),
+		mayar:      mayarClient,
+		background: newThrottle(),
+		callbacks: &http.Client{
+			Timeout: callbackTimeout,
+			// A redirect is a wrong callback URL, not a delivered event.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
+		signingKey: signingKey,
+		log:        log,
+	}
 }
 
 // CreatePayment validates a request, stores it once per idempotency key, and
