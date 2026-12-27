@@ -85,7 +85,7 @@ func TestAPIClientLookup(t *testing.T) {
 	queries := store.New(pool)
 	hash := sha256.Sum256([]byte("test-key"))
 
-	created, err := queries.CreateAPIClient(t.Context(), store.CreateAPIClientParams{Name: "duonear", KeyHash: hash[:]})
+	created, err := queries.CreateAPIClient(t.Context(), store.CreateAPIClientParams{Name: "duonear", KeyHash: hash[:], CallbackUrl: "https://example.com"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestConcurrentPaymentsWithOneIdempotencyKey(t *testing.T) {
 func createClient(t *testing.T, pool *pgxpool.Pool) uuid.UUID {
 	t.Helper()
 	hash := sha256.Sum256([]byte("test-key"))
-	client, err := store.New(pool).CreateAPIClient(t.Context(), store.CreateAPIClientParams{Name: "test", KeyHash: hash[:]})
+	client, err := store.New(pool).CreateAPIClient(t.Context(), store.CreateAPIClientParams{Name: "test", KeyHash: hash[:], CallbackUrl: "https://example.com"})
 	if err != nil {
 		t.Fatal(err)
 	}

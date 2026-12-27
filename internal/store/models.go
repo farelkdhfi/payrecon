@@ -11,9 +11,35 @@ import (
 )
 
 type APIClient struct {
-	ID         uuid.UUID
-	Name       string
-	KeyHash    []byte
-	CreatedAt  time.Time
-	DisabledAt *time.Time
+	ID          uuid.UUID
+	Name        string
+	KeyHash     []byte
+	CreatedAt   time.Time
+	DisabledAt  *time.Time
+	CallbackUrl string
+}
+
+type Payment struct {
+	ID                 uuid.UUID
+	ClientID           uuid.UUID
+	IdempotencyKey     string
+	RequestHash        []byte
+	ClientReference    string
+	AmountIdr          int64
+	Description        string
+	CustomerName       string
+	CustomerEmail      string
+	CustomerMobile     string
+	Status             string
+	MayarInvoiceID     *string
+	MayarTransactionID *string
+	PaymentUrl         *string
+	ExpiresAt          time.Time
+	PaidAt             *time.Time
+	PaidAmountIdr      *int64
+	NextCheckAt        *time.Time
+	CheckAttempts      int32
+	LastError          *string
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
 }
