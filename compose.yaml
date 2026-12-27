@@ -1,0 +1,41 @@
+# Local development only. The database password is not a secret.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: payrecon
+      POSTGRES_PASSWORD: payrecon
+      POSTGRES_DB: payrecon
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "payrecon"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  migrate:
+    build: .
+    image: payrecon:local
+    command: ["migrate"]
+    environment: &app-env
+      DATABASE_URL: postgres://payrecon:payrecon@db:5432/payrecon?sslmode=disable
+    depends_on:
+      db:
+        condition: service_healthy
+
+  app:
+    image: payrecon:local
+    environment: *app-env
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    # Longer than the default SHUTDOWN_TIMEOUT.
+    stop_grace_period: 20s
+
+volumes:
+  db-data:
