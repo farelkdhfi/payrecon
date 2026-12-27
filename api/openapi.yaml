@@ -111,6 +111,44 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/Health" }
         "503": { $ref: "#/components/responses/Health" }
+webhooks:
+  paymentStatusChanged:
+    post:
+      operationId: paymentStatusChanged
+      summary: Sent to the client's callback URL when a payment changes
+      description: >-
+        Any 2xx answer confirms the event. Other answers are retried with
+        growing pauses for about a day. Events can arrive more than once and
+        out of order, so deduplicate by event ID and treat paid as final.
+      security: []
+      parameters:
+        - name: X-PayRecon-Event-ID
+          in: header
+          required: true
+          description: Same as id in the body, and the same for every attempt.
+          schema: { type: string, format: uuid }
+        - name: X-PayRecon-Timestamp
+          in: header
+          required: true
+          description: Unix time in seconds of this attempt.
+          schema: { type: string }
+        - name: X-PayRecon-Signature
+          in: header
+          required: true
+          description: >-
+            "v1=" followed by the hex HMAC-SHA256 of "<timestamp>.<raw body>",
+            keyed with the client's signing secret.
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Event" }
+      responses:
+        "2XX":
+          description: The event was accepted.
+        "4XX":
+          description: The event was refused and will be retried.
 components:
   securitySchemes:
     apiKey:
@@ -182,6 +220,27 @@ components:
         paid_at: { type: [string, "null"], format: date-time }
         paid_amount_idr: { type: [integer, "null"], format: int64 }
         created_at: { type: string, format: date-time }
+    Event:
+      type: object
+      required: [id, type, created_at, data]
+      properties:
+        id: { type: string, format: uuid }
+        type:
+          type: string
+          enum: [payment.pending, payment.paid, payment.expired, payment.failed, payment.needs_review]
+        created_at: { type: string, format: date-time }
+        data:
+          type: object
+          required: [payment_id, reference, status, status_reason, amount_idr, paid_amount_idr, paid_at, payment_url]
+          properties:
+            payment_id: { type: string, format: uuid }
+            reference: { type: string }
+            status: { type: string }
+            status_reason: { type: [string, "null"] }
+            amount_idr: { type: integer, format: int64 }
+            paid_amount_idr: { type: [integer, "null"], format: int64 }
+            paid_at: { type: [string, "null"], format: date-time }
+            payment_url: { type: [string, "null"], format: uri }
     Error:
       type: object
       required: [error]
