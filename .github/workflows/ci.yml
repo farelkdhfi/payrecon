@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: true
+      - uses: golangci/golangci-lint-action@v10
+        with:
+          version: v2.14.0
+      - name: go.mod is tidy
+        run: go mod tidy -diff
+      - uses: sqlc-dev/setup-sqlc@v5
+        with:
+          sqlc-version: "1.32.0"
+      - name: Generated queries are up to date
+        run: sqlc diff
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: payrecon
+          POSTGRES_PASSWORD: payrecon
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U payrecon"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+    env:
+      TEST_DATABASE_URL: postgres://payrecon:payrecon@localhost:5432/postgres?sslmode=disable
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: true
+      - run: go build ./...
+      - run: go test -race -count=1 -v ./...
+
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start the full stack
+        run: docker compose up --build --detach
+      - name: Wait until the app is ready
+        run: curl --fail --silent --show-error --retry 20 --retry-delay 1 --retry-all-errors http://localhost:8080/readyz
+      - name: App stops cleanly
+        run: |
+          docker compose stop app
+          test "$(docker inspect --format '{{.State.ExitCode}}' "$(docker compose ps --all --quiet app)")" = 0
+      - name: Show logs
+        if: always()
+        run: docker compose logs

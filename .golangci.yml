@@ -1,0 +1,23 @@
+version: "2"
+linters:
+  enable:
+    - bodyclose
+    - errorlint
+    - gosec
+    - misspell
+    - noctx
+    - revive
+    - sloglint
+  exclusions:
+    rules:
+      - path: _test\.go$
+        linters: [gosec]
+    presets:
+      - std-error-handling
+formatters:
+  enable:
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/farelkdhfi/payrecon
