@@ -1,0 +1,159 @@
+openapi: 3.1.0
+info:
+  title: PayRecon API
+  version: 0.1.0
+  description: Creates Mayar invoices and reports their verified status.
+servers:
+  - url: http://localhost:8080
+    description: Local development
+security:
+  - apiKey: []
+paths:
+  /v1/payments:
+    post:
+      operationId: createPayment
+      summary: Create a payment
+      description: >-
+        Repeating a request with the same Idempotency-Key and body returns the
+        same payment. The payment may have moved to a newer status since then.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Unique per payment attempt.
+          schema: { type: string, minLength: 1, maxLength: 255 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PaymentRequest" }
+      responses:
+        "201":
+          description: The payment, either new or from an earlier identical request.
+          headers:
+            Idempotency-Replayed:
+              description: Set to true when the payment already existed.
+              schema: { type: string, enum: ["true"] }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Payment" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /v1/payments/{id}:
+    get:
+      operationId: getPayment
+      summary: Get one of your payments
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The payment.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Payment" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /healthz:
+    get:
+      operationId: getHealth
+      summary: Check that the process is alive
+      security: []
+      responses:
+        "200": { $ref: "#/components/responses/Health" }
+  /readyz:
+    get:
+      operationId: getReadiness
+      summary: Check that the service can reach its database
+      security: []
+      responses:
+        "200": { $ref: "#/components/responses/Health" }
+        "503": { $ref: "#/components/responses/Health" }
+components:
+  securitySchemes:
+    apiKey:
+      type: http
+      scheme: bearer
+      description: The API key printed by `payrecon create-client`.
+  responses:
+    Error:
+      description: The request was not accepted.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Health:
+      description: Health status.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [status]
+            properties:
+              status: { type: string, enum: [ok, unavailable] }
+  schemas:
+    PaymentRequest:
+      type: object
+      additionalProperties: false
+      required: [reference, amount_idr, description, customer]
+      properties:
+        reference:
+          type: string
+          maxLength: 100
+          description: Your order ID. Each reference can have only one payment.
+        amount_idr:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Whole rupiah.
+        description: { type: string, maxLength: 255 }
+        customer:
+          type: object
+          additionalProperties: false
+          required: [name, email, mobile]
+          properties:
+            name: { type: string, maxLength: 100 }
+            email: { type: string, format: email }
+            mobile: { type: string, pattern: '^\+?[0-9]{8,15}$' }
+        expires_at:
+          type: [string, "null"]
+          format: date-time
+          description: Between 5 minutes and 30 days from now. Defaults to 24 hours.
+    Payment:
+      type: object
+      required: [id, reference, status, amount_idr, payment_url, expires_at, paid_at, paid_amount_idr, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        reference: { type: string }
+        status:
+          type: string
+          enum: [creating, invoice_unknown, pending, paid, expired, failed, needs_review]
+          description: >-
+            Only paid is final. An expired or failed payment can still become
+            paid when the money arrives late.
+        amount_idr: { type: integer, format: int64 }
+        payment_url: { type: [string, "null"], format: uri }
+        expires_at: { type: string, format: date-time }
+        paid_at: { type: [string, "null"], format: date-time }
+        paid_amount_idr: { type: [integer, "null"], format: int64 }
+        created_at: { type: string, format: date-time }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            fields:
+              type: object
+              additionalProperties: { type: string }
+              description: Invalid fields, for the code invalid_request.

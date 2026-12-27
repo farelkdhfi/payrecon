@@ -32,6 +32,8 @@ jobs:
           sqlc-version: "1.32.0"
       - name: Generated queries are up to date
         run: sqlc diff
+      - name: OpenAPI description is valid
+        run: npx --yes @redocly/cli@2 lint api/openapi.yaml
 
   test:
     runs-on: ubuntu-latest
