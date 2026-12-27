@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/farelkdhfi/payrecon/internal/logging"
+	"github.com/farelkdhfi/payrecon/internal/service"
 )
 
 const readinessTimeout = 2 * time.Second
@@ -22,7 +23,7 @@ type Pinger interface {
 }
 
 // NewRouter registers every route.
-func NewRouter(log *slog.Logger, db Pinger) http.Handler {
+func NewRouter(log *slog.Logger, db Pinger, svc *service.Service) http.Handler {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
 	// Gin's own logger and recovery are not used, because they can print raw
@@ -33,6 +34,11 @@ func NewRouter(log *slog.Logger, db Pinger) http.Handler {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
 	r.GET("/readyz", readyz(log, db))
+
+	payments := &paymentHandler{log: log, svc: svc}
+	v1 := r.Group("/v1", payments.authenticate)
+	v1.POST("/payments", payments.create)
+	v1.GET("/payments/:id", payments.get)
 	return r
 }
 
@@ -75,7 +81,7 @@ func recoverPanics(log *slog.Logger) gin.HandlerFunc {
 				panic(p)
 			}
 			log.ErrorContext(c.Request.Context(), "panic", "panic", p, "stack", string(debug.Stack()))
-			c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
+			c.AbortWithStatusJSON(http.StatusInternalServerError, errorResponse{errorBody{Code: "internal_error", Message: "Something went wrong."}})
 		}()
 		c.Next()
 	}
