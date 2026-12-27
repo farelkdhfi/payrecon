@@ -2,11 +2,11 @@
 
 Payment service in Go and PostgreSQL that creates Mayar.id invoices, processes webhooks, and reconciles payments that get stuck.
 
-**Work in progress.** Clients can create and read payments, but no Mayar invoice is made yet. The Mayar integration, webhooks, and worker come in later stages.
+**Work in progress.** Clients can create payments and get a Mayar invoice link. Webhooks and the worker that checks payments come in later stages.
 
 ## Run it
 
-With Docker:
+With Docker. This uses a fake Mayar server, so you need no Mayar account:
 
 ```sh
 docker compose up --build
@@ -18,6 +18,7 @@ With Go and only PostgreSQL in Docker:
 ```sh
 docker compose up --detach db
 export DATABASE_URL='postgres://payrecon:payrecon@localhost:5432/payrecon?sslmode=disable'
+export MAYAR_API_KEY='your sandbox key'
 go run ./cmd/payrecon migrate
 go run ./cmd/payrecon serve
 ```
@@ -56,5 +57,7 @@ Integration tests use a real PostgreSQL server and create a separate database fo
 export TEST_DATABASE_URL='postgres://payrecon:payrecon@localhost:5432/postgres?sslmode=disable'
 go test -race ./...
 ```
+
+`./scripts/smoke-test.sh` creates a payment on the running Compose stack.
 
 After changing `migrations/` or `queries/`, run `sqlc generate` (version 1.32.0).

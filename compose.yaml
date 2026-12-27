@@ -16,12 +16,24 @@ services:
       timeout: 3s
       retries: 15
 
+  # Stands in for Mayar, so the stack runs without a Mayar account.
+  fakemayar:
+    build:
+      context: .
+      target: fakemayar
+    environment:
+      MAYAR_API_KEY: local-only
+
   migrate:
-    build: .
+    build:
+      context: .
+      target: app
     image: payrecon:local
     command: ["migrate"]
     environment: &app-env
       DATABASE_URL: postgres://payrecon:payrecon@db:5432/payrecon?sslmode=disable
+      MAYAR_BASE_URL: ${MAYAR_BASE_URL:-http://fakemayar:9090}
+      MAYAR_API_KEY: ${MAYAR_API_KEY:-local-only}
     depends_on:
       db:
         condition: service_healthy
@@ -32,6 +44,8 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:
+      fakemayar:
+        condition: service_started
       migrate:
         condition: service_completed_successfully
     # Longer than the default SHUTDOWN_TIMEOUT.
