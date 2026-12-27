@@ -1,6 +1,6 @@
 -- name: CreateAPIClient :one
-INSERT INTO api_clients (name, key_hash)
-VALUES ($1, $2)
+INSERT INTO api_clients (name, key_hash, callback_url)
+VALUES ($1, $2, $3)
 RETURNING *;
 
 -- name: GetActiveAPIClientByKeyHash :one

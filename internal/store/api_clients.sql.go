@@ -10,18 +10,19 @@ import (
 )
 
 const createAPIClient = `-- name: CreateAPIClient :one
-INSERT INTO api_clients (name, key_hash)
-VALUES ($1, $2)
-RETURNING id, name, key_hash, created_at, disabled_at
+INSERT INTO api_clients (name, key_hash, callback_url)
+VALUES ($1, $2, $3)
+RETURNING id, name, key_hash, created_at, disabled_at, callback_url
 `
 
 type CreateAPIClientParams struct {
-	Name    string
-	KeyHash []byte
+	Name        string
+	KeyHash     []byte
+	CallbackUrl string
 }
 
 func (q *Queries) CreateAPIClient(ctx context.Context, arg CreateAPIClientParams) (APIClient, error) {
-	row := q.db.QueryRow(ctx, createAPIClient, arg.Name, arg.KeyHash)
+	row := q.db.QueryRow(ctx, createAPIClient, arg.Name, arg.KeyHash, arg.CallbackUrl)
 	var i APIClient
 	err := row.Scan(
 		&i.ID,
@@ -29,12 +30,13 @@ func (q *Queries) CreateAPIClient(ctx context.Context, arg CreateAPIClientParams
 		&i.KeyHash,
 		&i.CreatedAt,
 		&i.DisabledAt,
+		&i.CallbackUrl,
 	)
 	return i, err
 }
 
 const getActiveAPIClientByKeyHash = `-- name: GetActiveAPIClientByKeyHash :one
-SELECT id, name, key_hash, created_at, disabled_at
+SELECT id, name, key_hash, created_at, disabled_at, callback_url
 FROM api_clients
 WHERE key_hash = $1 AND disabled_at IS NULL
 `
@@ -48,6 +50,7 @@ func (q *Queries) GetActiveAPIClientByKeyHash(ctx context.Context, keyHash []byt
 		&i.KeyHash,
 		&i.CreatedAt,
 		&i.DisabledAt,
+		&i.CallbackUrl,
 	)
 	return i, err
 }
