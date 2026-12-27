@@ -12,6 +12,94 @@ import (
 	"github.com/google/uuid"
 )
 
+const claimPayment = `-- name: ClaimPayment :one
+UPDATE payments
+SET next_check_at  = now() + interval '2 minutes',
+    check_attempts = check_attempts + 1
+WHERE id = (
+    SELECT id FROM payments
+    WHERE next_check_at <= now()
+    ORDER BY next_check_at
+    LIMIT 1
+    FOR UPDATE SKIP LOCKED
+)
+RETURNING id, client_id, idempotency_key, request_hash, client_reference, amount_idr, description, customer_name, customer_email, customer_mobile, status, mayar_invoice_id, mayar_transaction_id, payment_url, expires_at, paid_at, paid_amount_idr, next_check_at, check_attempts, status_reason, created_at, updated_at
+`
+
+// Works like ClaimWebhookEvent.
+func (q *Queries) ClaimPayment(ctx context.Context) (Payment, error) {
+	row := q.db.QueryRow(ctx, claimPayment)
+	var i Payment
+	err := row.Scan(
+		&i.ID,
+		&i.ClientID,
+		&i.IdempotencyKey,
+		&i.RequestHash,
+		&i.ClientReference,
+		&i.AmountIdr,
+		&i.Description,
+		&i.CustomerName,
+		&i.CustomerEmail,
+		&i.CustomerMobile,
+		&i.Status,
+		&i.MayarInvoiceID,
+		&i.MayarTransactionID,
+		&i.PaymentUrl,
+		&i.ExpiresAt,
+		&i.PaidAt,
+		&i.PaidAmountIdr,
+		&i.NextCheckAt,
+		&i.CheckAttempts,
+		&i.StatusReason,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const findPaymentForWebhook = `-- name: FindPaymentForWebhook :one
+SELECT id, client_id, idempotency_key, request_hash, client_reference, amount_idr, description, customer_name, customer_email, customer_mobile, status, mayar_invoice_id, mayar_transaction_id, payment_url, expires_at, paid_at, paid_amount_idr, next_check_at, check_attempts, status_reason, created_at, updated_at FROM payments
+WHERE mayar_invoice_id = ANY($1::text[])
+   OR mayar_transaction_id = ANY($1::text[])
+   OR id = ANY($2::uuid[])
+LIMIT 1
+`
+
+type FindPaymentForWebhookParams struct {
+	MayarIds   []string
+	PaymentIds []uuid.UUID
+}
+
+func (q *Queries) FindPaymentForWebhook(ctx context.Context, arg FindPaymentForWebhookParams) (Payment, error) {
+	row := q.db.QueryRow(ctx, findPaymentForWebhook, arg.MayarIds, arg.PaymentIds)
+	var i Payment
+	err := row.Scan(
+		&i.ID,
+		&i.ClientID,
+		&i.IdempotencyKey,
+		&i.RequestHash,
+		&i.ClientReference,
+		&i.AmountIdr,
+		&i.Description,
+		&i.CustomerName,
+		&i.CustomerEmail,
+		&i.CustomerMobile,
+		&i.Status,
+		&i.MayarInvoiceID,
+		&i.MayarTransactionID,
+		&i.PaymentUrl,
+		&i.ExpiresAt,
+		&i.PaidAt,
+		&i.PaidAmountIdr,
+		&i.NextCheckAt,
+		&i.CheckAttempts,
+		&i.StatusReason,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getClientPayment = `-- name: GetClientPayment :one
 SELECT id, client_id, idempotency_key, request_hash, client_reference, amount_idr, description, customer_name, customer_email, customer_mobile, status, mayar_invoice_id, mayar_transaction_id, payment_url, expires_at, paid_at, paid_amount_idr, next_check_at, check_attempts, status_reason, created_at, updated_at FROM payments WHERE id = $1 AND client_id = $2
 `
@@ -213,6 +301,31 @@ func (q *Queries) InsertStatusHistory(ctx context.Context, arg InsertStatusHisto
 		arg.ToStatus,
 		arg.Reason,
 		arg.WebhookEventID,
+	)
+	return err
+}
+
+const reschedulePayment = `-- name: ReschedulePayment :exec
+UPDATE payments
+SET next_check_at = $1, check_attempts = $2
+WHERE id = $3 AND status = $4
+`
+
+type ReschedulePaymentParams struct {
+	NextCheckAt   *time.Time
+	CheckAttempts int32
+	ID            uuid.UUID
+	Status        string
+}
+
+// Does nothing when the status changed meanwhile, because that change also set
+// the next check.
+func (q *Queries) ReschedulePayment(ctx context.Context, arg ReschedulePaymentParams) error {
+	_, err := q.db.Exec(ctx, reschedulePayment,
+		arg.NextCheckAt,
+		arg.CheckAttempts,
+		arg.ID,
+		arg.Status,
 	)
 	return err
 }
