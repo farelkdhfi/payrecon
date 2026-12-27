@@ -3,10 +3,16 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /payrecon ./cmd/payrecon
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/ ./cmd/...
 
-FROM gcr.io/distroless/static-debian12:nonroot
-COPY --from=build /payrecon /payrecon
+# Local development only. It is not part of the application image.
+FROM gcr.io/distroless/static-debian12:nonroot AS fakemayar
+COPY --from=build /out/fakemayar /fakemayar
+EXPOSE 9090
+ENTRYPOINT ["/fakemayar"]
+
+FROM gcr.io/distroless/static-debian12:nonroot AS app
+COPY --from=build /out/payrecon /payrecon
 EXPOSE 8080
 ENTRYPOINT ["/payrecon"]
 CMD ["serve"]
