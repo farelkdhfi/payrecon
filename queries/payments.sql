@@ -38,3 +38,31 @@ SET status               = @to_status,
     updated_at           = now()
 WHERE id = @id AND status = @from_status
 RETURNING *;
+
+-- name: FindPaymentForWebhook :one
+SELECT * FROM payments
+WHERE mayar_invoice_id = ANY(@mayar_ids::text[])
+   OR mayar_transaction_id = ANY(@mayar_ids::text[])
+   OR id = ANY(@payment_ids::uuid[])
+LIMIT 1;
+
+-- name: ClaimPayment :one
+-- Works like ClaimWebhookEvent.
+UPDATE payments
+SET next_check_at  = now() + interval '2 minutes',
+    check_attempts = check_attempts + 1
+WHERE id = (
+    SELECT id FROM payments
+    WHERE next_check_at <= now()
+    ORDER BY next_check_at
+    LIMIT 1
+    FOR UPDATE SKIP LOCKED
+)
+RETURNING *;
+
+-- name: ReschedulePayment :exec
+-- Does nothing when the status changed meanwhile, because that change also set
+-- the next check.
+UPDATE payments
+SET next_check_at = sqlc.narg(next_check_at), check_attempts = @check_attempts
+WHERE id = @id AND status = @status;

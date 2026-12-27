@@ -43,3 +43,18 @@ type Payment struct {
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
 }
+
+type WebhookEvent struct {
+	ID            uuid.UUID
+	PayloadHash   []byte
+	Payload       []byte
+	EventType     *string
+	Status        string
+	PaymentID     *uuid.UUID
+	DeliveryCount int32
+	Attempts      int32
+	NextAttemptAt *time.Time
+	LastError     *string
+	ReceivedAt    time.Time
+	ProcessedAt   *time.Time
+}
