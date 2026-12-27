@@ -42,7 +42,7 @@ func newTestAPI(t *testing.T) *testAPI {
 	fake := fakemayar.New("mayar-key")
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
-	svc := service.New(pool, mayar.NewClient(srv.URL, "mayar-key", 300*time.Millisecond), log)
+	svc := service.New(pool, mayar.NewClient(srv.URL, "mayar-key", 300*time.Millisecond), "signing-key", log)
 	api := &testAPI{Handler: NewRouter(log, pool, svc, webhookToken), pool: pool, svc: svc, fake: fake}
 	api.key = api.newClient(t, "duonear")
 	return api
@@ -50,11 +50,11 @@ func newTestAPI(t *testing.T) *testAPI {
 
 func (a *testAPI) newClient(t *testing.T, name string) string {
 	t.Helper()
-	_, key, err := a.svc.CreateClient(t.Context(), name, "https://client.example/hook")
+	_, credentials, err := a.svc.CreateClient(t.Context(), name, "https://client.example/hook")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return key
+	return credentials.APIKey
 }
 
 func (a *testAPI) do(t *testing.T, method, path, apiKey, idempotencyKey, body string) *httptest.ResponseRecorder {
