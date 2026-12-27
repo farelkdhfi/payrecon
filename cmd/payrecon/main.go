@@ -3,25 +3,31 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"os"
 	"os/signal"
 	"syscall"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/farelkdhfi/payrecon/internal/config"
 	"github.com/farelkdhfi/payrecon/internal/database"
 	"github.com/farelkdhfi/payrecon/internal/httpapi"
 	"github.com/farelkdhfi/payrecon/internal/logging"
+	"github.com/farelkdhfi/payrecon/internal/service"
 )
 
-const usage = `usage: payrecon <command>
+const usage = `usage:
+  payrecon serve                               run the HTTP API
+  payrecon migrate                             apply pending database migrations
+  payrecon create-client <name> <callback-url> register a client and print its API key`
 
-commands:
-  serve    run the HTTP API
-  migrate  apply pending database migrations
-`
+// commands maps each command to its number of arguments.
+var commands = map[string]int{"serve": 0, "migrate": 0, "create-client": 2}
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -37,8 +43,12 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, getenv func(string) string, stdout io.Writer) error {
-	if len(args) != 1 || (args[0] != "serve" && args[0] != "migrate") {
-		return fmt.Errorf("unknown command\n%s", usage)
+	if len(args) == 0 {
+		return errors.New(usage)
+	}
+	command, args := args[0], args[1:]
+	if n, ok := commands[command]; !ok || n != len(args) {
+		return errors.New(usage)
 	}
 
 	cfg, err := config.Load(getenv)
@@ -53,19 +63,32 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 	}
 	defer pool.Close()
 
-	if args[0] == "migrate" {
+	svc := service.New(pool, log)
+	switch command {
+	case "migrate":
 		applied, err := database.Migrate(ctx, pool)
 		if err != nil {
 			return err
 		}
 		log.Info("migrations are up to date", "applied", applied)
 		return nil
+	case "create-client":
+		client, key, err := svc.CreateClient(ctx, args[0], args[1])
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintf(stdout, "client_id: %s\napi_key: %s\nStore the key now. It cannot be shown again.\n", client.ID, key)
+		return err
+	default:
+		return serve(ctx, cfg, log, pool, svc)
 	}
+}
 
+func serve(ctx context.Context, cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, svc *service.Service) error {
 	ln, err := new(net.ListenConfig).Listen(ctx, "tcp", cfg.HTTPAddr)
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", cfg.HTTPAddr, err)
 	}
 	log.Info("HTTP server is listening", "addr", ln.Addr().String())
-	return httpapi.Serve(ctx, log, ln, httpapi.NewRouter(log, pool), cfg.ShutdownTimeout)
+	return httpapi.Serve(ctx, log, ln, httpapi.NewRouter(log, pool, svc), cfg.ShutdownTimeout)
 }
