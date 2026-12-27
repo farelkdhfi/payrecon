@@ -39,7 +39,7 @@ type Payment struct {
 	PaidAmountIdr      *int64
 	NextCheckAt        *time.Time
 	CheckAttempts      int32
-	LastError          *string
+	StatusReason       *string
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
 }

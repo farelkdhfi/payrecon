@@ -127,7 +127,7 @@ components:
           description: Between 5 minutes and 30 days from now. Defaults to 24 hours.
     Payment:
       type: object
-      required: [id, reference, status, amount_idr, payment_url, expires_at, paid_at, paid_amount_idr, created_at]
+      required: [id, reference, status, status_reason, amount_idr, payment_url, expires_at, paid_at, paid_amount_idr, created_at]
       properties:
         id: { type: string, format: uuid }
         reference: { type: string }
@@ -136,7 +136,11 @@ components:
           enum: [creating, invoice_unknown, pending, paid, expired, failed, needs_review]
           description: >-
             Only paid is final. An expired or failed payment can still become
-            paid when the money arrives late.
+            paid when the money arrives late. While a payment is creating or
+            invoice_unknown it has no payment_url yet, so read it again shortly.
+        status_reason:
+          type: [string, "null"]
+          description: A code that explains the status, such as rejected_by_mayar.
         amount_idr: { type: integer, format: int64 }
         payment_url: { type: [string, "null"], format: uri }
         expires_at: { type: string, format: date-time }

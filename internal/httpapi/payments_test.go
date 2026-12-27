@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -8,10 +9,13 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/farelkdhfi/payrecon/internal/fakemayar"
+	"github.com/farelkdhfi/payrecon/internal/mayar"
 	"github.com/farelkdhfi/payrecon/internal/service"
 	"github.com/farelkdhfi/payrecon/internal/testdb"
 )
@@ -27,6 +31,7 @@ type testAPI struct {
 	http.Handler
 	pool *pgxpool.Pool
 	svc  *service.Service
+	fake *fakemayar.Server
 	key  string
 }
 
@@ -34,8 +39,11 @@ func newTestAPI(t *testing.T) *testAPI {
 	t.Helper()
 	log := slog.New(slog.DiscardHandler)
 	pool := testdb.NewMigrated(t)
-	svc := service.New(pool, log)
-	api := &testAPI{Handler: NewRouter(log, pool, svc), pool: pool, svc: svc}
+	fake := fakemayar.New("mayar-key")
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+	svc := service.New(pool, mayar.NewClient(srv.URL, "mayar-key", 300*time.Millisecond), log)
+	api := &testAPI{Handler: NewRouter(log, pool, svc), pool: pool, svc: svc, fake: fake}
 	api.key = api.newClient(t, "duonear")
 	return api
 }
@@ -101,7 +109,7 @@ func TestCreateAndGetPayment(t *testing.T) {
 		t.Fatalf("create = %d %s", rec.Code, rec.Body)
 	}
 	created := decode[paymentResponse](t, rec)
-	if created.Reference != "order-1" || created.AmountIDR != 17999 {
+	if created.Reference != "order-1" || created.AmountIDR != 17999 || created.Status != "pending" || created.PaymentURL == nil {
 		t.Errorf("unexpected payment: %+v", created)
 	}
 
@@ -197,8 +205,11 @@ func TestConcurrentCreatesMakeOnePayment(t *testing.T) {
 	if len(ids) != 1 || fresh != 1 {
 		t.Errorf("got %d payment IDs and %d fresh responses, want 1 of each", len(ids), fresh)
 	}
-	if p, h := api.count(t, "payments"), api.count(t, "payment_status_history"); p != 1 || h != 1 {
-		t.Errorf("stored %d payments and %d history rows, want 1 of each", p, h)
+	if n := api.count(t, "payments"); n != 1 {
+		t.Errorf("stored %d payments, want 1", n)
+	}
+	if calls, _ := api.fake.Calls(); calls != 1 {
+		t.Errorf("sent %d create requests to Mayar, want 1", calls)
 	}
 }
 
@@ -236,5 +247,64 @@ func TestAPIKeyIsNotStored(t *testing.T) {
 	}
 	if strings.Contains(row, api.key) {
 		t.Error("the API key is stored in plain text")
+	}
+}
+
+func TestCreateWhenMayarFails(t *testing.T) {
+	tests := []struct {
+		name           string
+		mode           fakemayar.CreateMode
+		status, reason string
+		checkedLater   bool
+	}{
+		{"timeout after creating", fakemayar.CreateThenHang, "invoice_unknown", "no_clear_answer_from_mayar", true},
+		{"timeout without creating", fakemayar.HangWithoutCreating, "invoice_unknown", "no_clear_answer_from_mayar", true},
+		{"server error", fakemayar.CreateThenError, "invoice_unknown", "no_clear_answer_from_mayar", true},
+		{"rate limited", fakemayar.CreateRateLimited, "failed", "rate_limited_by_mayar", false},
+		{"rejected", fakemayar.CreateRejected, "failed", "rejected_by_mayar", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			api := newTestAPI(t)
+			api.fake.SetCreateMode(tt.mode)
+
+			rec := api.create(t, "key-1", validBody)
+			if rec.Code != http.StatusCreated {
+				t.Fatalf("create = %d %s", rec.Code, rec.Body)
+			}
+			got := decode[paymentResponse](t, rec)
+			if got.Status != tt.status || got.StatusReason == nil || *got.StatusReason != tt.reason {
+				t.Errorf("unexpected payment: %s", rec.Body)
+			}
+
+			// A retry must never create a second invoice.
+			api.fake.SetCreateMode(fakemayar.CreateOK)
+			api.create(t, "key-1", validBody)
+			if calls, _ := api.fake.Calls(); calls != 1 {
+				t.Errorf("sent %d create requests, want 1", calls)
+			}
+			var scheduled bool
+			if err := api.pool.QueryRow(t.Context(), "SELECT next_check_at IS NOT NULL FROM payments").Scan(&scheduled); err != nil {
+				t.Fatal(err)
+			}
+			if scheduled != tt.checkedLater {
+				t.Errorf("scheduled for a check = %v, want %v", scheduled, tt.checkedLater)
+			}
+		})
+	}
+}
+
+func TestClientDisconnectDoesNotLoseTheInvoice(t *testing.T) {
+	api := newTestAPI(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/payments", strings.NewReader(validBody))
+	req.Header.Set("Authorization", "Bearer "+api.key)
+	req.Header.Set("Idempotency-Key", "key-1")
+
+	api.fake.OnCreate(cancel) // The client leaves while Mayar is working.
+	api.ServeHTTP(httptest.NewRecorder(), req)
+
+	if got := decode[paymentResponse](t, api.create(t, "key-1", validBody)); got.Status != "pending" {
+		t.Errorf("status = %s, want pending", got.Status)
 	}
 }

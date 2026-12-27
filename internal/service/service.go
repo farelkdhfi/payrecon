@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/farelkdhfi/payrecon/internal/mayar"
 	"github.com/farelkdhfi/payrecon/internal/payment"
 	"github.com/farelkdhfi/payrecon/internal/store"
 )
@@ -41,16 +42,19 @@ const (
 type Service struct {
 	pool    *pgxpool.Pool
 	queries *store.Queries
+	mayar   *mayar.Client
 	log     *slog.Logger
 }
 
 // New returns a Service.
-func New(pool *pgxpool.Pool, log *slog.Logger) *Service {
-	return &Service{pool: pool, queries: store.New(pool), log: log}
+func New(pool *pgxpool.Pool, mayarClient *mayar.Client, log *slog.Logger) *Service {
+	return &Service{pool: pool, queries: store.New(pool), mayar: mayarClient, log: log}
 }
 
-// CreatePayment validates and stores a payment once per idempotency key. created is false
-// when the payment already existed and this call was a retry.
+// CreatePayment validates a request, stores it once per idempotency key, and
+// asks Mayar for an invoice. created is false when the payment already existed.
+// Only the call that stored the payment contacts Mayar, so concurrent retries
+// cannot create a second invoice.
 func (s *Service) CreatePayment(
 	ctx context.Context, clientID uuid.UUID, idempotencyKey string, req payment.Request,
 ) (p store.Payment, created bool, err error) {
@@ -70,7 +74,14 @@ func (s *Service) CreatePayment(
 
 	p, insertErr := s.insertPayment(ctx, clientID, idempotencyKey, hash, req)
 	if insertErr == nil {
-		return p, true, nil
+		updated, err := s.requestInvoice(ctx, p)
+		if err != nil {
+			// The payment is stored, and the worker will find out what happened
+			// to its invoice. The client gets it in its current status.
+			s.log.ErrorContext(ctx, "store invoice outcome", "payment_id", p.ID, "error", err)
+			return p, true, nil
+		}
+		return updated, true, nil
 	}
 	if !errors.Is(insertErr, pgx.ErrNoRows) && !errors.Is(insertErr, ErrReferenceExists) {
 		return store.Payment{}, false, insertErr
@@ -131,7 +142,7 @@ func (s *Service) insertPayment(
 			return err
 		}
 		return q.InsertStatusHistory(ctx, store.InsertStatusHistoryParams{
-			PaymentID: p.ID, ToStatus: p.Status, Reason: "created",
+			PaymentID: p.ID, ToStatus: p.Status, Reason: reasonCreated,
 		})
 	})
 	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok &&

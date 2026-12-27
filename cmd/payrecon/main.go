@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/farelkdhfi/payrecon/internal/database"
 	"github.com/farelkdhfi/payrecon/internal/httpapi"
 	"github.com/farelkdhfi/payrecon/internal/logging"
+	"github.com/farelkdhfi/payrecon/internal/mayar"
 	"github.com/farelkdhfi/payrecon/internal/service"
 )
 
@@ -25,6 +27,9 @@ const usage = `usage:
   payrecon serve                               run the HTTP API
   payrecon migrate                             apply pending database migrations
   payrecon create-client <name> <callback-url> register a client and print its API key`
+
+// mayarTimeout limits one request to Mayar.
+const mayarTimeout = 10 * time.Second
 
 // commands maps each command to its number of arguments.
 var commands = map[string]int{"serve": 0, "migrate": 0, "create-client": 2}
@@ -55,6 +60,11 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 	if err != nil {
 		return fmt.Errorf("load configuration: %w", err)
 	}
+	if command == "serve" {
+		if err := cfg.ValidateServe(); err != nil {
+			return fmt.Errorf("load configuration: %w", err)
+		}
+	}
 	log := logging.New(stdout, cfg.LogLevel)
 
 	pool, err := database.Open(ctx, cfg.DatabaseURL)
@@ -63,7 +73,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 	}
 	defer pool.Close()
 
-	svc := service.New(pool, log)
+	svc := service.New(pool, mayar.NewClient(cfg.MayarBaseURL, cfg.MayarAPIKey, mayarTimeout), log)
 	switch command {
 	case "migrate":
 		applied, err := database.Migrate(ctx, pool)
