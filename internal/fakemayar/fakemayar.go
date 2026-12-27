@@ -121,6 +121,19 @@ func (s *Server) Update(paymentID string, change func(*Invoice)) (Invoice, bool)
 	return Invoice{}, false
 }
 
+// Pay marks the invoice with the given ID as paid.
+func (s *Server) Pay(invoiceID string) (Invoice, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, inv := range s.invoices {
+		if inv.ID == invoiceID {
+			inv.Status = "paid"
+			return *inv, true
+		}
+	}
+	return Invoice{}, false
+}
+
 // Invoices returns a copy of every invoice, oldest first.
 func (s *Server) Invoices() []Invoice {
 	s.mu.Lock()
@@ -137,6 +150,22 @@ func (s *Server) Calls() (create, read int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.createCalls, s.getCalls
+}
+
+// WebhookPayload returns the webhook that Mayar sends for an invoice. Its
+// fields follow the examples in Mayar's webhook history documentation.
+func WebhookPayload(inv Invoice) []byte {
+	data, err := json.Marshal(map[string]any{
+		"event": "payment.received",
+		"data": map[string]any{
+			"id": inv.TransactionID, "transactionId": inv.TransactionID, "productId": inv.ID,
+			"status": "SUCCESS", "transactionStatus": "paid", "amount": inv.Amount, "customerEmail": inv.Email,
+		},
+	})
+	if err != nil {
+		panic(err) // Every value above can be encoded.
+	}
+	return data
 }
 
 func (s *Server) create(w http.ResponseWriter, r *http.Request) {

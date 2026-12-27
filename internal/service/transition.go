@@ -16,11 +16,15 @@ import (
 
 // Reasons are stored with a status and shown to clients.
 const (
-	reasonCreated         = "created"
-	reasonInvoiceCreated  = "invoice_created"
-	reasonNoClearAnswer   = "no_clear_answer_from_mayar"
-	reasonRejected        = "rejected_by_mayar"
-	reasonRateLimited     = "rate_limited_by_mayar"
+	reasonCreated           = "created"
+	reasonInvoiceCreated    = "invoice_created"
+	reasonNoClearAnswer     = "no_clear_answer_from_mayar"
+	reasonRejected          = "rejected_by_mayar"
+	reasonRateLimited       = "rate_limited_by_mayar"
+	reasonCreateInterrupted = "create_interrupted"
+	reasonInvoiceNotFound   = "invoice_not_found"
+	reasonInvoiceUnclear    = "invoice_search_inconclusive"
+
 	firstCheckAfter       = time.Minute
 	firstSearchAfter      = time.Minute
 	invoiceRequestTimeout = 20 * time.Second
