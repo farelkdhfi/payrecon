@@ -71,8 +71,13 @@ type Secret string
 // Reveal returns the underlying value for the code that really needs it.
 func (s Secret) Reveal() string { return string(s) }
 
-func (Secret) String() string       { return redacted }
-func (Secret) GoString() string     { return redacted }
+// String implements fmt.Stringer.
+func (Secret) String() string { return redacted }
+
+// GoString implements fmt.GoStringer, which covers the %#v verb.
+func (Secret) GoString() string { return redacted }
+
+// LogValue implements slog.LogValuer.
 func (Secret) LogValue() slog.Value { return slog.StringValue(redacted) }
 
 // MarshalText also covers encoding/json, which slog uses for struct values.
