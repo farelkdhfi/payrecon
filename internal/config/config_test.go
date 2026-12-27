@@ -21,6 +21,7 @@ func TestLoadDefaults(t *testing.T) {
 		DatabaseURL:     "postgres://db",
 		LogLevel:        slog.LevelInfo,
 		ShutdownTimeout: 15 * time.Second,
+		MayarBaseURL:    "https://api.mayar.io",
 	}
 	if cfg != want {
 		t.Errorf("got %+v, want %+v", cfg, want)
@@ -51,5 +52,25 @@ func TestLoadReportsEveryInvalidSetting(t *testing.T) {
 		if !strings.Contains(err.Error(), name) {
 			t.Errorf("error does not mention %s: %v", name, err)
 		}
+	}
+}
+
+func TestProductionMayarNeedsPermission(t *testing.T) {
+	values := map[string]string{"DATABASE_URL": "postgres://db", "MAYAR_BASE_URL": "https://API.mayar.id/"}
+	if _, err := Load(env(values)); err == nil {
+		t.Error("production was accepted without permission")
+	}
+	values["MAYAR_ALLOW_PRODUCTION"] = "true"
+	if _, err := Load(env(values)); err != nil {
+		t.Errorf("production was refused with permission: %v", err)
+	}
+}
+
+func TestServeNeedsMayarAPIKey(t *testing.T) {
+	if (Config{}).ValidateServe() == nil {
+		t.Error("serve was allowed without MAYAR_API_KEY")
+	}
+	if err := (Config{MayarAPIKey: "key"}).ValidateServe(); err != nil {
+		t.Error(err)
 	}
 }
