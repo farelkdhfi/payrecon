@@ -4,13 +4,13 @@ A payment service written in Go and PostgreSQL. It creates [Mayar.id](https://ma
 
 It was built to take over payments from [Duonear](https://github.com/farelkdhfi/duonear), a Next.js and Supabase app. Duonear keeps its users, prices, and premium activation. PayRecon handles everything between "create an invoice" and "this was paid".
 
-**Status:** tested with a fake Mayar server only. It has not run against the Mayar sandbox, is not deployed, and is not connected to Duonear yet.
+**Status:** connected to Duonear behind a switch that is off by default. Duonear's CI runs a payment through both applications, from checkout to premium activation. Mayar is still a fake server there: PayRecon has not run against the Mayar sandbox, is not deployed, and handles no live payments.
 
 ## The problem
 
-Calling a payment provider is easy while everything works. These cases in Duonear's current code are what PayRecon is designed for:
+Calling a payment provider is easy while everything works. These cases in Duonear's direct Mayar integration are what PayRecon is designed for:
 
-| What goes wrong | In Duonear today | In PayRecon |
+| What goes wrong | Duonear without PayRecon | With PayRecon |
 |---|---|---|
 | The create request times out | The order is marked failed, although an invoice may exist | The payment becomes `invoice_unknown`, and the worker searches for the invoice |
 | A webhook matches no payment | Answered with 200 and forgotten | Stored with its exact payload, retried, and kept for tracing |
@@ -96,7 +96,7 @@ go run ./cmd/payrecon serve
 Register a client. This prints its API key and the secret that signs its events. The API key is shown once, because only its hash is stored:
 
 ```sh
-go run ./cmd/payrecon create-client duonear http://localhost:3000/api/payrecon
+go run ./cmd/payrecon create-client duonear http://localhost:3000/api/webhooks/payrecon
 ```
 
 Create a payment:
@@ -113,7 +113,7 @@ curl http://localhost:8080/v1/payments \
   }'
 ```
 
-The full contract, including the signed events, is in [`api/openapi.yaml`](api/openapi.yaml). [`docs/integration-duonear.md`](docs/integration-duonear.md) shows how a client uses it.
+The full contract, including the signed events, is in [`api/openapi.yaml`](api/openapi.yaml). [`docs/integration-duonear.md`](docs/integration-duonear.md) shows how Duonear uses it.
 
 ## Technical decisions
 
