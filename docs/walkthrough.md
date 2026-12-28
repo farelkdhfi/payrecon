@@ -192,6 +192,6 @@ Jawab apa adanya. Lu yang menentukan masalah, batasan, dan aturannya. AI menulis
 ## 6. Yang belum terbukti
 
 - Belum pernah jalan dengan sandbox Mayar. Semua test memakai server palsu.
-- Belum tersambung ke Duonear.
+- Sudah tersambung ke Duonear, tapi saklarnya masih mati. Alur penuhnya cuma dites di CI, dengan Mayar palsu.
 - Belum pernah di-deploy.
 - Belum ada load test, jadi jangan sebut angka performa.
